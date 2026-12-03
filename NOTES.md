@@ -37,10 +37,11 @@ I ran `/plugin marketplace add ./` and `/plugin install quality-kit@asosnina-mar
 
 ### Command run: `/quality-kit:quality-check course-api/routes/users.js` (done)
 
-- **Step 1, in parallel.** The command read the target, then started `code-reviewer` and `test-writer` in a single message. Both ran at the same time and the command waited for both reports before going on.
+- **Step 1, in parallel.** The command read the target, then started `code-reviewer` and `test-writer` in a single message. Both launched as background agents and ran at the same time. The command waited for both completion notices before going on.
   - `code-reviewer` (read-only) reported 3 Must fix, 5 Should fix and 3 Nits, each with file and line.
   - `test-writer` was told to describe current behavior and not fix bugs. `tests/users.test.js` already held 44 tests (31 passing, 13 failing) from the earlier manual run, so it extended the file: 16 tests added, 60 total. The 13 failures were already there and it left them alone.
-- **Step 2, after both.** This step needs the reviewer's Must fix findings, so it started only once step 1 had finished. A new `test-writer` run got those findings and was told to assert correct behavior and not touch application code. The file already had a regression section for all three findings, so it reused those tests and added one: "PUT /users/:id with a non-JSON Content-Type returns 400 with the { error } shape" (61 tests). Result: 48 pass, 13 fail.
+- **Step 2, after both.** This step needs the reviewer's Must fix findings, so it started only once step 1 had finished. A new `test-writer` run (a second launch, not a continuation) got the 3 Must fix findings and was told to assert correct behavior and not touch application code. The file already had a regression section for all three findings, so it reused those tests and added one: "PUT /users/:id with a non-JSON Content-Type returns 400 with the { error } shape" (61 tests). Result: 48 pass, 13 fail.
+- **Tests added by the command: 17** (16 in step 1, 1 in step 2), all passing. The 13 failing tests were **not** exposed by this run. They were already in `tests/users.test.js` from the earlier manual run (commit `2ea7d0e`), and the command only confirmed they still fail and mapped them to findings.
 - **Report.** The command produced one report with findings, tests added (step 1 and step 2 apart) and test results. Failing tests were mapped to Must fix findings: malformed JSON returns HTML (2 tests) and PUT accepts invalid values (6 tests). The 5 store-copy failures belong to a Should fix item, not a Must fix.
 - **Reviewer accuracy.** Its Must fix about `req.body` being undefined (a 500 on no body) did not reproduce on the installed Express 4: `req.body` is `{}` and the app returns 400 JSON. The no-body and non-JSON tests pass and serve as guard tests. The same inaccuracy appeared in the manual run, so a reviewer finding still needs a test to confirm it.
 - **Which copy ran.** The plugin was installed, but I cannot say from the session which copy of the command file executed. The lint-hook error message in this session named `scripts/lint.sh` in the repo directory, not the cache directory, so I cannot rule out that the repo copy was used. I did not check this further.
@@ -49,11 +50,11 @@ I ran `/plugin marketplace add ./` and `/plugin install quality-kit@asosnina-mar
 
 `tests/users.test.js` had a test saying PUT accepts `name: ''` (200) and another saying PUT rejects it (400). The intended behavior is that an empty name is invalid, so I changed the first test to expect 400 and to check the user is unchanged. To make `npm test` pass I also changed application code, which the command itself never does:
 
-- `routes/users.js`: PUT returns 400 for a present but null, non-string or blank `name`, and for a present but non-string or non-`x@y` `email`.
+- `routes/users.js`: POST and PUT default `req.body` to `{}`, and PUT returns 400 for a present but null, non-string or blank `name`, and for a present but non-string or non-`x@y` `email`.
 - `server.js`: an error middleware returns 400 `{ "error": "Invalid JSON body" }` for malformed JSON.
 - `db/store.js`: helpers return copies, not live objects.
 
-`npm test` in `course-api` now passes 61/61 and lint is clean. Not changed: POST still accepts a non-string name and a non-email string (two tests document that), and the other Should fix items (strict id parsing, duplicate emails, trimming) are open.
+`npm test` in `course-api` now passes 61/61 (the 13 earlier failures included) and lint is clean. Not changed: POST still accepts a non-string name and a non-email string (two tests document that), and the other Should fix items (strict id parsing, duplicate emails, trimming) are open.
 
 ### Earlier manual run
 
