@@ -1,0 +1,13 @@
+{
+  "name": "asosnina-marketplace",
+  "owner": {
+    "name": "asosnina-del"
+  },
+  "plugins": [
+    {
+      "name": "quality-kit",
+      "source": "./",
+      "description": "Quality toolkit with agents, commands, skills, and hooks for multi-agent code quality workflows."
+    }
+  ]
+}
