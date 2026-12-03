@@ -21,12 +21,16 @@ Take the Must fix findings from the code-reviewer's report.
 - If there are none, skip this step and say so in the report.
 - Otherwise, give the test-writer those findings and ask it to add a regression test for each one. Each test should assert the *correct* behavior, so it fails now and passes once the bug is fixed. The test-writer should leave failing tests in place and report them, not change application code to make them pass.
 
-## Step 3: report
+## Step 3: run the suite
+
+After all tests are written, run `npm test` in `course-api` yourself (for example `cd course-api && npm test`). Do not rely on the test-writer's claims about results. Record the actual pass/fail counts and the names of any failing tests.
+
+## Step 4: report
 
 Write one short report with:
 
 - **Findings**: the reviewer's Must fix, Should fix and Nits, one line each with file and line.
 - **Tests added**: file and test names from both test-writer runs, with step 1 and step 2 tests kept apart.
-- **Test results**: whether the suite passes. List any failing tests and say which Must fix finding each one proves.
+- **Test results**: based only on the actual `npm test` run in Step 3, give the pass/fail counts. List any failing tests and say which Must fix finding each one proves.
 
 Do not edit application code yourself.
