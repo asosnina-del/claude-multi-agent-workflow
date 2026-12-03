@@ -13,7 +13,7 @@ quality-kit is a Claude Code plugin for reviewing code and adding tests for it. 
 Install:
 
 ```
-/plugin marketplace add asosnina-del/claude-multi-agent-workflow
+/plugin marketplace add ./
 /plugin install quality-kit@asosnina-marketplace
 ```
 
@@ -29,22 +29,36 @@ Install:
 
 ## 4. What I saw when testing
 
-Target: `course-api/routes/users.js`. Baseline before the run: 5 tests, all passing, lint clean.
+Two runs are described here. The first was an earlier manual run; the second is the real `/quality-kit:quality-check` run from the installed plugin. Both targeted `course-api/routes/users.js`.
 
-**Command / orchestration.** I followed the steps in `commands/quality-check.md` by hand, starting the subagents directly (I did not type `/quality-check`). Step 1 started the reviewer and test-writer together; step 2 started the test-writer again with the Must fix findings.
+### Marketplace install (done)
 
-**code-reviewer.** It returned 4 Must fix, 5 Should fix and 2 Nits, with file and line. It said it found no tests directory, which was wrong: `course-api/tests/users.test.js` exists. Its "missing tests" item was therefore unreliable. Its Must fix #1 (no body gives a 500) was also wrong on the installed Express 4.22.3, where `req.body` is `{}` and the app returns 400 JSON. The test-writer caught this when asked to verify each finding.
+I ran `/plugin marketplace add ./` and `/plugin install quality-kit@asosnina-marketplace` in a fresh session, restarted, and the installed plugin loaded. Claude's own records agree: `~/.claude/plugins/installed_plugins.json` lists `quality-kit@asosnina-marketplace` 0.1.0, installed from commit `2206632` into the plugin cache, and `known_marketplaces.json` lists the marketplace as a local directory source. I did not watch the install commands run myself; the first line above is what I was told, and the records are the cross-check.
 
-**test-writer, step 1.** Added 23 tests for current behavior (5 to 28). `npm test` passed 28/28, lint clean, no application code changed. It locked in three questionable behaviors as-is: duplicate emails accepted on POST, PUT accepting `name: ''` while POST rejects it, and PUT validating the body before looking up the user.
+### Command run: `/quality-kit:quality-check course-api/routes/users.js` (done)
 
-**test-writer, step 2.** Added 16 regression tests (28 to 44). Result: 31 pass, 13 fail. The failures prove three confirmed findings:
+- **Step 1, in parallel.** The command read the target, then started `code-reviewer` and `test-writer` in a single message. Both ran at the same time and the command waited for both reports before going on.
+  - `code-reviewer` (read-only) reported 3 Must fix, 5 Should fix and 3 Nits, each with file and line.
+  - `test-writer` was told to describe current behavior and not fix bugs. `tests/users.test.js` already held 44 tests (31 passing, 13 failing) from the earlier manual run, so it extended the file: 16 tests added, 60 total. The 13 failures were already there and it left them alone.
+- **Step 2, after both.** This step needs the reviewer's Must fix findings, so it started only once step 1 had finished. A new `test-writer` run got those findings and was told to assert correct behavior and not touch application code. The file already had a regression section for all three findings, so it reused those tests and added one: "PUT /users/:id with a non-JSON Content-Type returns 400 with the { error } shape" (61 tests). Result: 48 pass, 13 fail.
+- **Report.** The command produced one report with findings, tests added (step 1 and step 2 apart) and test results. Failing tests were mapped to Must fix findings: malformed JSON returns HTML (2 tests) and PUT accepts invalid values (6 tests). The 5 store-copy failures belong to a Should fix item, not a Must fix.
+- **Reviewer accuracy.** Its Must fix about `req.body` being undefined (a 500 on no body) did not reproduce on the installed Express 4: `req.body` is `{}` and the app returns 400 JSON. The no-body and non-JSON tests pass and serve as guard tests. The same inaccuracy appeared in the manual run, so a reviewer finding still needs a test to confirm it.
+- **Which copy ran.** The plugin was installed, but I cannot say from the session which copy of the command file executed. The lint-hook error message in this session named `scripts/lint.sh` in the repo directory, not the cache directory, so I cannot rule out that the repo copy was used. I did not check this further.
 
-- Malformed JSON body returns an HTML 400, not `{ "error" }` (2 tests: POST and PUT).
-- PUT accepts `name: null`, `''`, `123`, `email: {}` and `'notanemail'` with 200 (6 tests).
-- `db/store.js` returns live objects, so callers can mutate the store (5 tests).
+### Fixing the contradiction (done)
 
-Three tests for the retracted finding pass as guard tests. The older test "PUT /users/:id currently accepts an empty-string name" asserts the buggy behavior and will fail once the PUT validation is fixed; it should then be changed to expect 400. No application code was fixed in this branch, so those 13 failures are deliberate.
+`tests/users.test.js` had a test saying PUT accepts `name: ''` (200) and another saying PUT rejects it (400). The intended behavior is that an empty name is invalid, so I changed the first test to expect 400 and to check the user is unchanged. To make `npm test` pass I also changed application code, which the command itself never does:
 
-**Hook.** I ran `scripts/lint.sh` directly. It exits 0 on clean code. With a deliberately added unused variable (in a temporary copy, not the repo) ESLint reported a `no-unused-vars` warning and the script still exited 0, since ESLint warnings are not errors. I did not observe it fire from a live Edit/Write in the session, and I did not test an error-level violation.
+- `routes/users.js`: PUT returns 400 for a present but null, non-string or blank `name`, and for a present but non-string or non-`x@y` `email`.
+- `server.js`: an error middleware returns 400 `{ "error": "Invalid JSON body" }` for malformed JSON.
+- `db/store.js`: helpers return copies, not live objects.
 
-**Marketplace install.** I did not run `/plugin marketplace add` or `/plugin install` in this session. What I checked: `claude plugin validate .` passes with one warning (the README has no install line), and the `quality-kit:code-reviewer`, `quality-kit:test-writer` and `quality-kit:*` skills are already available in this session. The README install-line warning is unresolved.
+`npm test` in `course-api` now passes 61/61 and lint is clean. Not changed: POST still accepts a non-string name and a non-email string (two tests document that), and the other Should fix items (strict id parsing, duplicate emails, trimming) are open.
+
+### Earlier manual run
+
+Baseline: 5 tests, all passing. I followed `commands/quality-check.md` by hand and started the subagents directly. The reviewer returned 4 Must fix, 5 Should fix and 2 Nits, and wrongly said no tests directory existed. Step 1 took the tests from 5 to 28 and step 2 from 28 to 44, with 13 deliberate failures.
+
+### Hook
+
+`scripts/lint.sh` exits 0 on clean code, and ESLint warnings alone do not make it fail. In this session the `PostToolUse` hook fired from a live Edit: after I added a line that used `EMAIL_PATTERN` before defining it, the hook blocked with `'EMAIL_PATTERN' is not defined (no-undef)` and the script exited non-zero. The next edit fixed it. I did not test any other violation.

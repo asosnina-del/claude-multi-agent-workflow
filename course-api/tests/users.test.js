@@ -202,10 +202,12 @@ test('PUT /users/:id returns 400 before 404 when the body is invalid and the use
   assert.deepEqual(res.body, { error: 'name or email is required' });
 });
 
-test('PUT /users/:id currently accepts an empty-string name', async () => {
+test('PUT /users/:id rejects an empty-string name with 400 and leaves the user unchanged', async () => {
   const res = await request(app).put('/users/1').send({ name: '' });
-  assert.equal(res.status, 200);
-  assert.equal(res.body.name, '');
+  assert.equal(res.status, 400);
+  assert.equal(typeof res.body.error, 'string');
+  const after = await request(app).get('/users/1');
+  assert.equal(after.body.name, 'Ada Lovelace');
 });
 
 // --- Regression tests for Must-fix review findings ---
@@ -231,6 +233,16 @@ test('POST /users with a non-JSON Content-Type returns 400 with the { error } sh
 
 test('PUT /users/:id with no body returns 400 with the { error } shape', async () => {
   const res = await request(app).put('/users/1');
+  assert.equal(res.status, 400);
+  assert.match(res.headers['content-type'], /application\/json/);
+  assert.deepEqual(res.body, { error: 'name or email is required' });
+});
+
+test('PUT /users/:id with a non-JSON Content-Type returns 400 with the { error } shape', async () => {
+  const res = await request(app)
+    .put('/users/1')
+    .set('Content-Type', 'text/plain')
+    .send('name=Ada');
   assert.equal(res.status, 400);
   assert.match(res.headers['content-type'], /application\/json/);
   assert.deepEqual(res.body, { error: 'name or email is required' });
@@ -306,4 +318,112 @@ test('store.updateUser() returns a copy: mutating it does not change the store',
   const updated = store.updateUser(1, { name: 'Ada L.' });
   updated.name = 'Mutated';
   assert.equal(store.getUser(1).name, 'Ada L.');
+});
+
+// --- Additional coverage: responses, ids, and extra fields ---
+
+test('GET /users responds with a JSON content type', async () => {
+  const res = await request(app).get('/users');
+  assert.equal(res.status, 200);
+  assert.match(res.headers['content-type'], /application\/json/);
+});
+
+test('GET /users/:id responds with a JSON content type', async () => {
+  const res = await request(app).get('/users/1');
+  assert.equal(res.status, 200);
+  assert.match(res.headers['content-type'], /application\/json/);
+});
+
+test('GET /users/:id 404 has a JSON content type', async () => {
+  const res = await request(app).get('/users/999');
+  assert.equal(res.status, 404);
+  assert.match(res.headers['content-type'], /application\/json/);
+});
+
+test('GET /users/:id returns 404 for id 0', async () => {
+  const res = await request(app).get('/users/0');
+  assert.equal(res.status, 404);
+  assert.deepEqual(res.body, { error: 'User not found' });
+});
+
+test('GET /users/:id returns 404 for a negative id', async () => {
+  const res = await request(app).get('/users/-1');
+  assert.equal(res.status, 404);
+  assert.deepEqual(res.body, { error: 'User not found' });
+});
+
+test('GET /users/:id returns 404 for a fractional id', async () => {
+  const res = await request(app).get('/users/1.5');
+  assert.equal(res.status, 404);
+  assert.deepEqual(res.body, { error: 'User not found' });
+});
+
+test('POST /users responds with a JSON content type', async () => {
+  const res = await request(app)
+    .post('/users')
+    .send({ name: 'Grace Hopper', email: 'grace@example.com' });
+  assert.equal(res.status, 201);
+  assert.match(res.headers['content-type'], /application\/json/);
+});
+
+test('POST /users ignores a client-supplied id and assigns the next id', async () => {
+  const res = await request(app)
+    .post('/users')
+    .send({ id: 99, name: 'Grace Hopper', email: 'grace@example.com' });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.id, 3);
+});
+
+test('POST /users ignores extra fields that are not name or email', async () => {
+  const res = await request(app)
+    .post('/users')
+    .send({ name: 'Grace Hopper', email: 'grace@example.com', role: 'admin' });
+  assert.equal(res.status, 201);
+  assert.deepEqual(res.body, { id: 3, name: 'Grace Hopper', email: 'grace@example.com' });
+});
+
+test('POST /users currently accepts a non-string name', async () => {
+  const res = await request(app)
+    .post('/users')
+    .send({ name: 123, email: 'grace@example.com' });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.name, 123);
+});
+
+test('POST /users currently accepts a string that is not an email address', async () => {
+  const res = await request(app)
+    .post('/users')
+    .send({ name: 'Grace Hopper', email: 'notanemail' });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.email, 'notanemail');
+});
+
+test('PUT /users/:id returns 404 when only email is sent for a missing user', async () => {
+  const res = await request(app).put('/users/999').send({ email: 'nobody@example.com' });
+  assert.equal(res.status, 404);
+  assert.deepEqual(res.body, { error: 'User not found' });
+});
+
+test('PUT /users/:id returns 400 for a non-numeric id when the body is empty', async () => {
+  const res = await request(app).put('/users/abc').send({});
+  assert.equal(res.status, 400);
+  assert.deepEqual(res.body, { error: 'name or email is required' });
+});
+
+test('PUT /users/:id ignores a client-supplied id in the body', async () => {
+  const res = await request(app).put('/users/1').send({ id: 50, name: 'Ada L.' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { id: 1, name: 'Ada L.', email: 'ada@example.com' });
+});
+
+test('PUT /users/:id responds with a JSON content type', async () => {
+  const res = await request(app).put('/users/1').send({ name: 'Ada L.' });
+  assert.equal(res.status, 200);
+  assert.match(res.headers['content-type'], /application\/json/);
+});
+
+test('PUT /users/:id 404 has a JSON content type', async () => {
+  const res = await request(app).put('/users/999').send({ name: 'Nobody' });
+  assert.equal(res.status, 404);
+  assert.match(res.headers['content-type'], /application\/json/);
 });

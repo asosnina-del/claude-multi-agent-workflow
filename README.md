@@ -57,14 +57,14 @@ claude --plugin-dir .
 
 Run `/reload-plugins` to pick up edits.
 
-**Install from the marketplace** (once `.claude-plugin/marketplace.json` is added and pushed):
+**Install from the marketplace.** From the repo root, in Claude Code:
 
 ```
-/plugin marketplace add asosnina-del/claude-multi-agent-workflow
-/plugin install quality-kit@<marketplace-name>
+/plugin marketplace add ./
+/plugin install quality-kit@asosnina-marketplace
 ```
 
-Replace `<marketplace-name>` with the `name` set in `marketplace.json`.
+Restart Claude Code afterwards. To install from GitHub instead, use `/plugin marketplace add asosnina-del/claude-multi-agent-workflow`, then the same install command.
 
 ## Layout
 
